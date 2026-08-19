@@ -1,0 +1,59 @@
+name: Release crates
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: "Tag or version to release (e.g. v0.4.2 or 0.4.2); must match the manifest version"
+        required: true
+        type: string
+      environment:
+        description: "Optional GitHub environment to gate the release. Omit to run without environment protection."
+        required: false
+        type: string
+      timeout-minutes:
+        description: "Maximum minutes the release job may run"
+        required: false
+        default: 15
+        type: number
+
+jobs:
+  crates:
+    name: Publish crates
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: release-crates
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify tag matches Cargo.toml version
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          v=$(yq -e '.package.version' Cargo.toml)
+          tag="v${TAG#v}"
+          test "$tag" = "v$v" \
+            || { echo "::error::tag ${tag} does not match Cargo.toml version v$v"; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_ENV"
+
+      - name: Publish crates
+        uses: ./publish-crates
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "release $tag already exists; leaving it untouched"
+          else
+            gh release create "$tag" --draft --generate-notes
+          fi
