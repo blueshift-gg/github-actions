@@ -46,7 +46,7 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_ENV"
 
       - name: Publish crates
-        uses: ./publish-crates
+        uses: $/publish-crates
 
       - name: Create draft release
         env:
